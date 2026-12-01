@@ -34,7 +34,7 @@ Dev 서버는 Lightsail 서울 2GB(vCPU 2, swap 2GB)예요. **잰 값이 있는 
 | app | 768MB | 힙은 `-Xmx448m`로 고정. 부하 테스트에서 힙 정상 110~140MB, 최대 360MB. 75%(576MB)를 쓰면 메타스페이스·스레드까지 768MB를 넘을 수 있어서 직접 정했어요 |
 | mysql | 448MB | 추정값. `performance_schema`를 끄고 버퍼 풀은 기본 128MB. 부하 테스트는 768MB 상한으로 돌렸고 사용량은 재지 않았어요 |
 | redis | 128MB | 추정값. 접속 상태·이벤트만 두어 작아요. 부하 테스트는 256MB 상한으로 돌렸고 사용량은 재지 않았어요 |
-| prometheus | 256MB | 측정 전 (보관 7일) |
+| prometheus | 256MB | 측정 전 (보관 15일) |
 | grafana | 192MB | 측정 전 |
 | nginx | 64MB | 측정 전 |
 | certbot | 128MB | 측정 전 (갱신할 때 Python이 잠깐 올라와요) |
@@ -49,8 +49,9 @@ Dev 서버는 Lightsail 서울 2GB(vCPU 2, swap 2GB)예요. **잰 값이 있는 
 - Ubuntu 24.04, 메모리 2GB 이상 + swap 2GB. 지금 Dev는 Lightsail 서울 2GB($12/월)예요.
 
 ```bash
-sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
-echo "/swapfile none swap sw 0 0" | sudo tee -a /etc/fstab
+# 앞 단계가 모두 성공했을 때만 fstab에 넣어요 (재부팅 후에도 유지)
+sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile \
+  && { grep -q '^/swapfile ' /etc/fstab || echo "/swapfile none swap sw 0 0" | sudo tee -a /etc/fstab; }
 echo "vm.swappiness=10" | sudo tee /etc/sysctl.d/99-swap.conf && sudo sysctl -p /etc/sysctl.d/99-swap.conf
 ```
 
