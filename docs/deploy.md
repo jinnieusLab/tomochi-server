@@ -114,3 +114,17 @@ curl -I https://dev-api.도메인/v3/api-docs   # 200
 curl -I http://dev-api.도메인/               # 301 → https
 curl -I https://dev-api.도메인/actuator      # 404 (밖에서 막힘)
 ```
+
+## Dev DB 보기 (DataGrip)
+
+MySQL은 서버 안(`127.0.0.1:3306`)에만 열려 있어요. 밖에서는 못 붙고, SSH 터널로만 들어가요.
+
+| 탭 | 항목 | 값 |
+| --- | --- | --- |
+| SSH/SSL | Use SSH tunnel | 서버 IP, 포트 22, 사용자 `ubuntu` |
+| SSH/SSL | Authentication type | OpenSSH config and authentication agent (`ssh-add`로 키체인에 넣은 개인 키) |
+| General | Host / Port | `localhost` / `3306` |
+| General | User / Password / Database | 서버 `.env`의 `DB_USERNAME` / `DB_PASSWORD` / `DB_NAME` |
+
+- 배포용 키(`tomochi_deploy`)는 Actions 전용이라 사람은 쓰지 않아요.
+- 조회만 해요. 손으로 데이터를 바꾸면 앱 상태(Redis 등)와 어긋날 수 있어요.
