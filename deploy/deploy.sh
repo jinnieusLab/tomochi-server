@@ -7,6 +7,9 @@ cd "$(dirname "$0")"
 export IMAGE_TAG="${IMAGE_TAG:-dev}"
 echo "▶ ghcr.io/jinnieuslab/tomochi-server:$IMAGE_TAG 배포"
 
+# 바인드 마운트 폴더를 먼저 만들어요. Docker가 만들면 root 소유라 init-letsencrypt.sh가 쓰지 못해요.
+mkdir -p certbot/conf certbot/www
+
 docker compose pull app
 docker compose up -d --remove-orphans
 docker image prune -f > /dev/null
