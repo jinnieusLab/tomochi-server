@@ -41,6 +41,9 @@ services:
       MYSQL_PASSWORD: ${DB_PASSWORD}
       MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
       TZ: UTC
+    # 서버 안(127.0.0.1)에만 열어요. DataGrip은 SSH 터널로 붙어요 (docs/deploy.md).
+    ports:
+      - "127.0.0.1:3306:3306"
     command:
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_unicode_ci
