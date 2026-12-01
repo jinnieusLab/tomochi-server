@@ -20,7 +20,15 @@ docker compose run --rm --entrypoint "openssl req -x509 -nodes -newkey rsa:2048 
   -subj /CN=localhost" certbot
 
 echo "▶ Nginx 띄우기"
-docker compose up -d nginx
+# 인증서가 없어 재시작을 반복하던 Nginx는 up -d만으로는 다시 만들어지지 않아요.
+# 새로 만들고, 임시 인증서를 읽고 떠 있는 걸 확인한 뒤에 다음으로 넘어가요.
+docker compose up -d --force-recreate nginx
+for _ in $(seq 1 30); do
+  [ "$(docker inspect -f '{{.State.Running}} {{.State.Restarting}}' "$(docker compose ps -q nginx)")" = "true false" ] \
+    && docker compose exec -T nginx nginx -t >/dev/null 2>&1 && break
+  sleep 1
+done
+docker compose exec -T nginx nginx -t
 
 echo "▶ 임시 인증서 지우고 진짜 인증서 받기"
 docker compose run --rm --entrypoint "rm -rf /etc/letsencrypt/live/$DOMAIN \
@@ -33,5 +41,5 @@ docker compose run --rm --entrypoint "certbot certonly --webroot -w /var/www/cer
   $staging_arg -d $DOMAIN --email $CERTBOT_EMAIL --agree-tos --no-eff-email --non-interactive" certbot
 
 echo "▶ Nginx에 새 인증서 반영"
-docker compose exec nginx nginx -s reload
+docker compose exec -T nginx nginx -s reload
 echo "✔ https://$DOMAIN"
