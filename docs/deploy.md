@@ -27,24 +27,33 @@ VPS:  Nginx(80, 443) ─▶ app:8080 ─▶ mysql:3306, redis:6379   (밖으로�
 
 ## 메모리 상한
 
-앱·MySQL·Redis는 [부하 테스트](load-test.md) 4,000명(워밍업 후, 에러 0) 결과를 기준으로 잡았어요. 나머지는 아직 잰 값이 없어서 넉넉히 두고, 실서버에서 `docker stats --no-stream`으로 다시 맞춰요.
+Dev 서버는 Lightsail 서울 2GB(vCPU 2, swap 2GB)예요. 앱·MySQL·Redis는 [부하 테스트](load-test.md) 4,000명(워밍업 후, 에러 0)에서 잰 사용량을 기준으로 2GB에 맞춰 줄였어요. 나머지는 아직 잰 값이 없어서, 실서버에서 `docker stats --no-stream`으로 다시 맞춰요.
 
 | 컨테이너 | 상한 | 근거 |
 | --- | --- | --- |
-| app | 1.5GB | 힙 정상 110~140MB, 장애 때도 최대 360MB. 힙은 상한의 75%(약 1.1GB)라 G1 GC 여유가 있어요 |
-| mysql | 1GB | 768MB에서 커넥션 대기 0 |
-| redis | 256MB | 256MB로 충분했어요 |
-| prometheus | 512MB | 측정 전 (보관 15일) |
-| grafana | 256MB | 측정 전 |
-| nginx | 128MB | 측정 전 |
-| certbot | 128MB | 측정 전 |
-| **합계** | **약 3.8GB** | 상한이라 평소 사용량은 이보다 훨씬 적어요. 다만 모두 상한에 닿으면 OS·Docker 몫이 필요해서 서버 메모리는 6GB 이상을 권해요 |
+| app | 768MB | 힙은 `-Xmx448m`로 고정. 부하 테스트에서 힙 정상 110~140MB, 최대 360MB. 75%(576MB)를 쓰면 메타스페이스·스레드까지 768MB를 넘을 수 있어서 직접 정했어요 |
+| mysql | 448MB | `performance_schema`를 끄고 버퍼 풀은 기본 128MB |
+| redis | 128MB | 부하 테스트는 256MB로 돌렸어요. 접속 상태·이벤트만 두어 작아요. 실사용량은 측정 전 |
+| prometheus | 256MB | 측정 전 (보관 7일) |
+| grafana | 192MB | 측정 전 |
+| nginx | 64MB | 측정 전 |
+| certbot | 128MB | 측정 전 (갱신할 때 Python이 잠깐 올라와요) |
+| **합계** | **약 1.9GB** | 상한이라 평소 사용량은 1GB 안팎일 거예요. 모두 상한에 닿는 순간은 swap 2GB가 받아 줘요 |
+
+사용자가 늘어 메모리가 모자라면 스냅샷을 떠서 4GB 요금제로 옮기고, 상한을 다시 키워요.
 
 ## 처음 한 번 준비하기
 
 ### 1. VPS
 
-- Ubuntu 24.04, 메모리 6GB 이상 (컨테이너 상한 합계 약 3.8GB + OS 여유). 4GB 서버라면 Prometheus·Grafana 상한을 줄이거나 swap을 붙여요
+- Ubuntu 24.04, 메모리 2GB 이상 + swap 2GB. 지금 Dev는 Lightsail 서울 2GB($12/월)예요.
+
+```bash
+sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
+echo "/swapfile none swap sw 0 0" | sudo tee -a /etc/fstab
+echo "vm.swappiness=10" | sudo tee /etc/sysctl.d/99-swap.conf && sudo sysctl -p /etc/sysctl.d/99-swap.conf
+```
+
 - 방화벽은 22, 80, 443만 열어요.
 - Docker Engine과 Compose 플러그인 설치: https://docs.docker.com/engine/install/ubuntu/
 - 배포용 사용자를 만들고 docker 그룹에 넣어요.
