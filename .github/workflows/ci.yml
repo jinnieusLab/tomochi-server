@@ -1,17 +1,26 @@
-name: CI
+name: CI/CD
 
+# PR과 push에서 빌드·테스트를 돌려요.
+# develop에 push되면 같은 실행 안에서 이미지를 만들고 Dev에 배포해요 (build → image → deploy).
+# 서버가 준비되기 전에는 저장소 변수 DEPLOY_DEV_ENABLED를 두지 않아서 배포 잡을 건너뛰어요.
 on:
   pull_request:
     branches: [develop, main]
   push:
     branches: [develop, main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+# PR은 새 커밋이 오면 이전 실행을 취소해요. push는 배포 중에 끊기지 않게 취소하지 않아요.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  IMAGE: ghcr.io/jinnieuslab/tomochi-server
+  DEPLOY: ${{ vars.DEPLOY_DEV_ENABLED == 'true' && github.ref == 'refs/heads/develop' && github.event_name != 'pull_request' }}
 
 jobs:
   build:
@@ -39,3 +48,101 @@ jobs:
           name: test-reports
           path: build/reports/tests/test
           retention-days: 7
+
+      # 배포할 때는 테스트를 통과한 이 jar를 그대로 이미지에 넣어요.
+      - name: Upload jar
+        if: env.DEPLOY == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-jar
+          path: build/libs/tomochi-server.jar
+          retention-days: 1
+
+  image:
+    needs: build
+    if: vars.DEPLOY_DEV_ENABLED == 'true' && github.ref == 'refs/heads/develop' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: tag
+        run: echo "tag=sha-$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: app-jar
+          path: build/libs
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ steps.tag.outputs.tag }}
+            ${{ env.IMAGE }}:dev
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: dev
+    # 배포는 한 번에 하나씩, 진행 중인 배포는 취소하지 않아요.
+    concurrency:
+      group: deploy-dev
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: read
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up SSH
+        env:
+          SSH_KEY: ${{ secrets.DEV_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEV_SSH_KNOWN_HOSTS }}
+        run: |
+          mkdir -p ~/.ssh
+          echo "$SSH_KEY" > ~/.ssh/id_deploy
+          echo "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/id_deploy ~/.ssh/known_hosts
+
+      # 배포 파일(compose, nginx 설정, 스크립트)을 VPS와 맞춰요. .env와 인증서는 VPS에만 있어요.
+      - name: Copy deploy files
+        env:
+          TARGET: ${{ secrets.DEV_SSH_USER }}@${{ secrets.DEV_SSH_HOST }}
+        run: |
+          ssh -i ~/.ssh/id_deploy "$TARGET" 'mkdir -p ~/tomochi'
+          scp -i ~/.ssh/id_deploy -r deploy/docker-compose.yml deploy/deploy.sh deploy/init-letsencrypt.sh deploy/nginx deploy/monitoring "$TARGET":~/tomochi/
+
+      # GITHUB_TOKEN은 이 실행이 끝나면 만료돼요. 이미지를 받은 뒤 바로 로그아웃해요.
+      - name: Deploy
+        env:
+          TARGET: ${{ secrets.DEV_SSH_USER }}@${{ secrets.DEV_SSH_HOST }}
+          TAG: ${{ needs.image.outputs.tag }}
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ssh -i ~/.ssh/id_deploy "$TARGET" "
+            set -e
+            echo '$REGISTRY_TOKEN' | docker login ghcr.io -u '$REGISTRY_USER' --password-stdin
+            trap 'docker logout ghcr.io' EXIT
+            IMAGE_TAG='$TAG' ~/tomochi/deploy.sh
+          "
