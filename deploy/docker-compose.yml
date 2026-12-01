@@ -33,7 +33,7 @@ services:
   mysql:
     image: mysql:8.4
     restart: unless-stopped
-    # 2GB 서버 기준. performance_schema를 꺼서 100MB 넘게 아껴요 (버퍼 풀은 기본 128MB).
+    # 2GB 서버 기준 추정값(측정 전). performance_schema를 끄고 버퍼 풀은 기본 128MB.
     mem_limit: 448m
     environment:
       MYSQL_DATABASE: ${DB_NAME}
