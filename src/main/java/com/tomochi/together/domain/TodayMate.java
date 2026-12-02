@@ -25,16 +25,21 @@ public final class TodayMate {
 	private TodayMate() {
 	}
 
-	/** 한 친구와 오늘 겹친 구간들을 후보로 만들어요. 겹침이 없으면 비어 있어요. */
+	/**
+	 * 한 친구와 오늘 겹친 구간들을 후보로 만들어요. 겹침이 없으면 비어 있어요.
+	 *
+	 * <p>구간마다 초로 바꾸면 소수 초가 구간 수만큼 버려져요 (899.9초 + 900.1초 = 1799초). 그래서 다 더한 뒤 한 번만 초로 바꿔요.
+	 */
 	public static Optional<Candidate> candidate(Long friendId, Collection<TimeRange> overlaps) {
-		long seconds = 0;
+		Duration total = Duration.ZERO;
 		Instant firstStart = null;
 		for (TimeRange overlap : overlaps) {
-			seconds += Duration.between(overlap.start(), overlap.end()).toSeconds();
+			total = total.plus(overlap.duration());
 			if (firstStart == null || overlap.start().isBefore(firstStart)) {
 				firstStart = overlap.start();
 			}
 		}
+		long seconds = total.toSeconds();
 		return seconds > 0 ? Optional.of(new Candidate(friendId, seconds, firstStart)) : Optional.empty();
 	}
 

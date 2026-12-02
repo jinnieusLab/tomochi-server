@@ -38,6 +38,17 @@ class TodayMateTest {
 		assertThat(TodayMate.candidate(7L, List.of())).isEmpty();
 	}
 
+	@Test
+	void 소수_초는_다_더한_뒤에_버린다() {
+		Instant start = t("09:00");
+		Candidate candidate = TodayMate.candidate(7L, List.of(
+				new TimeRange(start, start.plusMillis(899_900)),
+				new TimeRange(start.plusSeconds(1000), start.plusSeconds(1000).plusMillis(900_100)))).orElseThrow();
+
+		assertThat(candidate.seconds()).isEqualTo(30 * 60);
+		assertThat(TodayMate.pick(List.of(candidate))).as("딱 30분이라 메이트예요").contains(7L);
+	}
+
 	private static Candidate c(Long friendId, int minutes, String firstStart) {
 		return new Candidate(friendId, minutes * 60L, t(firstStart));
 	}
