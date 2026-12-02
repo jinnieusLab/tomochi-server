@@ -46,6 +46,44 @@ class PresenceStoreTest {
 	}
 
 	@Test
+	void 연결이_끊겼다_다시_붙어도_작업_시작_시각을_이어_쓴다() {
+		store.update(userId, "mac", PresenceStatus.WORKING, null, t0);
+		store.remove(userId, "mac");
+		assertThat(store.find(userId, t0.plusSeconds(30))).isEqualTo(Presence.OFFLINE);
+
+		assertThat(store.update(userId, "mac", PresenceStatus.WORKING, null, t0.plusSeconds(60))).isEqualTo(t0);
+		assertThat(store.find(userId, t0.plusSeconds(60)).workingSince()).isEqualTo(t0);
+	}
+
+	@Test
+	void 다시_붙은_뒤_쉬었다가_작업하면_새로_센다() {
+		store.update(userId, "mac", PresenceStatus.WORKING, null, t0);
+		store.remove(userId, "mac");
+		store.update(userId, "mac", PresenceStatus.RESTING, null, t0.plusSeconds(60));
+		store.remove(userId, "mac");
+
+		Instant again = t0.plusSeconds(120);
+		assertThat(store.update(userId, "mac", PresenceStatus.WORKING, null, again)).isEqualTo(again);
+	}
+
+	@Test
+	void 작업_시작_시각은_다른_기기와_섞이지_않는다() {
+		store.update(userId, "macbook", PresenceStatus.WORKING, null, t0);
+		store.remove(userId, "macbook");
+
+		Instant later = t0.plusSeconds(60);
+		assertThat(store.update(userId, "imac", PresenceStatus.WORKING, null, later)).isEqualTo(later);
+	}
+
+	@Test
+	void 작업_시작_시각은_5분_남는다() {
+		store.update(userId, "mac", PresenceStatus.WORKING, null, t0);
+
+		Long ttl = redisTemplate.getExpire("presence:since:" + userId + ":mac");
+		assertThat(ttl).isBetween(290L, 300L);
+	}
+
+	@Test
 	void 기기가_여러_대면_하나라도_작업_중이면_작업_중이다() {
 		store.update(userId, "macbook", PresenceStatus.RESTING, null, t0);
 		store.update(userId, "imac", PresenceStatus.WORKING, StatusIcon.DESIGN, t0);

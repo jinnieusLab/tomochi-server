@@ -22,23 +22,32 @@ import org.springframework.stereotype.Component;
  * <pre>
  * presence:{userId}  (해시)
  *   {sessionId} → "STATUS|ICON|workingSinceMillis|updatedAtMillis"   필드마다 TTL 90초 (HEXPIRE, Redis 7.4+)
+ * presence:since:{userId}:{sessionId} → workingSinceMillis              TTL 5분, 작업 중일 때만
  * </pre>
  * 기기(세션)마다 필드 하나라, 하트비트가 끊긴 기기만 저절로 사라져요. 앱이 비정상 종료돼도 90초 뒤 정리돼요.
+ * <p>
+ * 작업 시작 시각은 따로 5분 더 남겨 둬요. 연결이 끊기면 기기 필드는 바로 지워지는데(친구에게 오프라인으로 보이게),
+ * 서버 재시작·네트워크 끊김 뒤 다시 붙었을 때 "새로 작업 시작"으로 보고 0분부터 세지 않게요.
+ * 쉬는 중·자리 비움으로 바뀌면 지워서, 그다음 작업은 새 시각부터 세요.
  */
 @Component
 @RequiredArgsConstructor
 public class PresenceStore {
 
 	public static final Duration TTL = Duration.ofSeconds(90);
+	/** 연결이 끊겼다 다시 붙어도 작업 시작 시각을 이어 쓰는 시간. 배포 재시작보다 넉넉하게. */
+	public static final Duration RECONNECT_GRACE = Duration.ofMinutes(5);
 	private static final String KEY_PREFIX = "presence:";
+	private static final String SINCE_KEY_PREFIX = "presence:since:";
 
 	/**
 	 * 이전 값을 읽어 workingSince를 정하고 쓰는 것까지 한 번에(원자적으로) 해요.
 	 * 작업 중이 아니었다가 작업 중이 될 때만 workingSince를 지금으로 정하고, 계속 작업 중이면 그대로 둬요.
+	 * 기기 필드가 없으면(끊겼다 다시 붙음) 유예 키(KEYS[2])에 남은 시각을 이어 써요.
 	 */
 	private static final RedisScript<String> UPDATE = RedisScript.of("""
 			local previous = redis.call('HGET', KEYS[1], ARGV[1])
-			local status, now, ttl = ARGV[2], ARGV[4], ARGV[5]
+			local status, now, ttl, grace = ARGV[2], ARGV[4], ARGV[5], ARGV[6]
 			local since = ''
 			if status == 'WORKING' then
 			    since = now
@@ -47,7 +56,15 @@ public class PresenceStore {
 			        if prevStatus == 'WORKING' and prevSince ~= '' then
 			            since = prevSince
 			        end
+			    else
+			        local kept = redis.call('GET', KEYS[2])
+			        if kept then
+			            since = kept
+			        end
 			    end
+			    redis.call('SET', KEYS[2], since, 'EX', grace)
+			else
+			    redis.call('DEL', KEYS[2])
 			end
 			redis.call('HSET', KEYS[1], ARGV[1], status .. '|' .. ARGV[3] .. '|' .. since .. '|' .. now)
 			redis.call('HEXPIRE', KEYS[1], ttl, 'FIELDS', 1, ARGV[1])
@@ -78,13 +95,17 @@ public class PresenceStore {
 
 	/** @return 이 기기의 workingSince (작업 중이 아니면 null) */
 	public Instant update(Long userId, String sessionId, PresenceStatus status, StatusIcon icon, Instant now) {
-		String since = redisTemplate.execute(UPDATE, List.of(KEY_PREFIX + userId),
+		String since = redisTemplate.execute(UPDATE,
+				List.of(KEY_PREFIX + userId, SINCE_KEY_PREFIX + userId + ":" + sessionId),
 				sessionId, status.name(), icon != null ? icon.name() : "", String.valueOf(now.toEpochMilli()),
-				String.valueOf(TTL.toSeconds()));
+				String.valueOf(TTL.toSeconds()), String.valueOf(RECONNECT_GRACE.toSeconds()));
 		return since == null || since.isEmpty() ? null : Instant.ofEpochMilli(Long.parseLong(since));
 	}
 
-	/** 기기 하나의 상태를 지워요. 그 기기의 WebSocket이 끊겼을 때 90초를 기다리지 않고 오프라인으로 보이게요. */
+	/**
+	 * 기기 하나의 상태를 지워요. 그 기기의 WebSocket이 끊겼을 때 90초를 기다리지 않고 오프라인으로 보이게요.
+	 * 작업 시작 시각(유예 키)은 남겨 둬서, 곧 다시 붙으면 이어서 세요.
+	 */
 	public void remove(Long userId, String sessionId) {
 		redisTemplate.opsForHash().delete(KEY_PREFIX + userId, sessionId);
 	}
