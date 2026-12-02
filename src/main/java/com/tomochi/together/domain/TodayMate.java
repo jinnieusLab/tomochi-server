@@ -16,7 +16,7 @@ import java.util.Optional;
  */
 public final class TodayMate {
 
-	public static final Duration MINIMUM = Duration.ofMinutes(30);
+	public static final Duration MINIMUM = Duration.ofMinutes(10);
 
 	private static final Comparator<Candidate> ORDER = Comparator.comparingLong(Candidate::seconds).reversed()
 			.thenComparing(Candidate::firstStart)
