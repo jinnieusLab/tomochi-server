@@ -66,9 +66,9 @@ class TodayMateApiTest {
 	}
 
 	@Test
-	void 삼십분_이상_겹친_친구가_없으면_null이다() throws Exception {
+	void 십분_이상_겹친_친구가_없으면_null이다() throws Exception {
 		store(me, at(60), at(240));
-		store(minji, at(60), at(80));
+		store(minji, at(60), at(69));
 
 		mate(me).andExpect(status().isOk()).andExpect(jsonPath("$.mate").isEmpty());
 	}

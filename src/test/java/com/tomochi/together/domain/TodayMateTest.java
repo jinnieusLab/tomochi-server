@@ -17,9 +17,9 @@ class TodayMateTest {
 	}
 
 	@Test
-	void 삼십분_미만이면_아무도_고르지_않는다() {
-		assertThat(TodayMate.pick(List.of(c(1L, 29, "09:00")))).isEmpty();
-		assertThat(TodayMate.pick(List.of(c(1L, 30, "09:00")))).as("딱 30분은 메이트예요").contains(1L);
+	void 십분_미만이면_아무도_고르지_않는다() {
+		assertThat(TodayMate.pick(List.of(c(1L, 9, "09:00")))).isEmpty();
+		assertThat(TodayMate.pick(List.of(c(1L, 10, "09:00")))).as("딱 10분은 메이트예요").contains(1L);
 		assertThat(TodayMate.pick(List.of())).isEmpty();
 	}
 
@@ -42,11 +42,11 @@ class TodayMateTest {
 	void 소수_초는_다_더한_뒤에_버린다() {
 		Instant start = t("09:00");
 		Candidate candidate = TodayMate.candidate(7L, List.of(
-				new TimeRange(start, start.plusMillis(899_900)),
-				new TimeRange(start.plusSeconds(1000), start.plusSeconds(1000).plusMillis(900_100)))).orElseThrow();
+				new TimeRange(start, start.plusMillis(299_900)),
+				new TimeRange(start.plusSeconds(1000), start.plusSeconds(1000).plusMillis(300_100)))).orElseThrow();
 
-		assertThat(candidate.seconds()).isEqualTo(30 * 60);
-		assertThat(TodayMate.pick(List.of(candidate))).as("딱 30분이라 메이트예요").contains(7L);
+		assertThat(candidate.seconds()).isEqualTo(10 * 60);
+		assertThat(TodayMate.pick(List.of(candidate))).as("딱 10분이라 메이트예요").contains(7L);
 	}
 
 	private static Candidate c(Long friendId, int minutes, String firstStart) {
