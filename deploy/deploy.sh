@@ -11,6 +11,11 @@ echo "▶ ghcr.io/jinnieuslab/tomochi-server:$IMAGE_TAG 배포"
 mkdir -p certbot/conf certbot/www
 
 docker compose pull app
+# 배포한 이미지에 dev 태그도 붙여요. .env의 IMAGE_TAG=dev로 손으로 다시 띄워도
+# 마지막으로 배포한 이미지가 떠요 (붙이지 않으면 예전 dev 이미지로 돌아가요).
+if [ "$IMAGE_TAG" != "dev" ]; then
+  docker tag "ghcr.io/jinnieuslab/tomochi-server:$IMAGE_TAG" ghcr.io/jinnieuslab/tomochi-server:dev
+fi
 docker compose up -d --remove-orphans
 docker image prune -f > /dev/null
 

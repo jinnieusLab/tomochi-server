@@ -21,7 +21,7 @@ VPS:  Nginx(80, 443) ─▶ app:8080 ─▶ mysql:3306, redis:6379   (밖으로�
 
 - **CI와 배포를 한 워크플로로 돌려요.** `build → image → deploy`를 `needs`로 이어서 커밋 체크에 배포까지 한 번에 보여요. 따로 둔 `workflow_run` 배포는 기본 브랜치(main)의 워크플로 파일로 돌아서 develop에서 고친 배포 설정이 바로 반영되지 않았어요. 이미지에는 테스트를 통과한 그 jar를 그대로 넣어요.
 - **이미지는 Actions에서 만들어요.** 작은 VPS에서 Gradle 빌드를 돌리면 메모리가 모자라고 배포 중 서비스가 느려져요. VPS는 이미지를 받기만 해요.
-- **태그는 커밋 해시(`sha-1a2b3c4`)로 남겨요.** `dev` 태그는 항상 최신이고, 문제가 생기면 `IMAGE_TAG=sha-이전커밋 ./deploy.sh`로 되돌려요.
+- **태그는 커밋 해시(`sha-1a2b3c4`)로 남겨요.** 문제가 생기면 `IMAGE_TAG=sha-이전커밋 ./deploy.sh`로 되돌려요. `deploy.sh`는 배포한 이미지에 서버의 `dev` 태그도 옮겨 붙여서, `.env`의 `IMAGE_TAG=dev`로 손으로 `docker compose up`을 해도 마지막으로 배포한(되돌린) 이미지가 떠요. 옮기지 않으면 서버에 예전에 받아 둔 `dev` 이미지로 돌아가요 (#103).
 - **레지스트리 로그인은 배포할 때만 해요.** 실행마다 새로 주는 `GITHUB_TOKEN`으로 로그인하고 바로 로그아웃해서, VPS에 오래 쓰는 토큰을 두지 않아요.
 - **비밀값은 VPS의 `deploy/.env`에만 있어요.** 레포와 Actions 로그에는 남지 않아요.
 - **컨테이너마다 메모리 상한(`mem_limit`)을 둬요.** 상한이 없으면 JVM이 `MaxRAMPercentage=75`로 호스트 메모리의 75%를 힙으로 잡아서 MySQL·Redis가 밀려나요.
