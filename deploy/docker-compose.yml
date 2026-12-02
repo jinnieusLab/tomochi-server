@@ -76,6 +76,7 @@ services:
     mem_limit: 64m
     environment:
       DOMAIN: ${DOMAIN}
+      DOMAIN_ALIASES: ${DOMAIN_ALIASES:-}
     ports:
       - "80:80"
       - "443:443"

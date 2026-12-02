@@ -34,11 +34,15 @@ echo "▶ 임시 인증서 지우고 진짜 인증서 받기"
 docker compose run --rm --entrypoint "rm -rf /etc/letsencrypt/live/$DOMAIN \
   /etc/letsencrypt/archive/$DOMAIN /etc/letsencrypt/renewal/$DOMAIN.conf" certbot
 
+# DOMAIN_ALIASES(공백으로 구분)도 같은 인증서에 넣어요. 인증서 폴더 이름은 DOMAIN이에요.
+domain_args="-d $DOMAIN"
+for alias in ${DOMAIN_ALIASES:-}; do domain_args="$domain_args -d $alias"; done
+
 staging_arg=""
 if [ "${STAGING:-0}" = "1" ]; then staging_arg="--staging"; fi
 
 docker compose run --rm --entrypoint "certbot certonly --webroot -w /var/www/certbot \
-  $staging_arg -d $DOMAIN --email $CERTBOT_EMAIL --agree-tos --no-eff-email --non-interactive" certbot
+  $staging_arg --cert-name $DOMAIN $domain_args --email $CERTBOT_EMAIL --agree-tos --no-eff-email --non-interactive" certbot
 
 echo "▶ Nginx에 새 인증서 반영"
 docker compose exec -T nginx nginx -s reload
