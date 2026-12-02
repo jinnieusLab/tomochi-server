@@ -24,6 +24,8 @@ services:
       GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET}
       APP_LATEST_VERSION: ${APP_LATEST_VERSION:-0.1.0}
       APP_MINIMUM_VERSION: ${APP_MINIMUM_VERSION:-0.1.0}
+      # OAuth 콜백은 어느 도메인으로 들어와도 대표 도메인 하나로 받아요 (docs/oauth.md).
+      OAUTH_REDIRECT_BASE_URL: https://${DOMAIN}
     depends_on:
       mysql:
         condition: service_healthy
@@ -76,6 +78,7 @@ services:
     mem_limit: 64m
     environment:
       DOMAIN: ${DOMAIN}
+      DOMAIN_ALIASES: ${DOMAIN_ALIASES:-}
     ports:
       - "80:80"
       - "443:443"
