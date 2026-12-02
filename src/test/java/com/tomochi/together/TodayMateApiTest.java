@@ -66,7 +66,7 @@ class TodayMateApiTest {
 	}
 
 	@Test
-	void 삼십분_넘게_겹친_친구가_없으면_null이다() throws Exception {
+	void 삼십분_이상_겹친_친구가_없으면_null이다() throws Exception {
 		store(me, at(60), at(240));
 		store(minji, at(60), at(80));
 
