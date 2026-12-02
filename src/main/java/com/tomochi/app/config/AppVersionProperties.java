@@ -16,7 +16,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 public record AppVersionProperties(
 		@DefaultValue("0.1.0") String latest,
 		@DefaultValue("0.1.0") String minimum,
-		@DefaultValue("https://github.com/jinnieusLab/tomochi/releases/latest") String downloadUrl
+		@DefaultValue("https://tomochi.dev") String downloadUrl
 ) {
 
 	public AppVersionProperties {

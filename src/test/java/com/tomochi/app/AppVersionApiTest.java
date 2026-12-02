@@ -26,7 +26,7 @@ class AppVersionApiTest {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.latest").value("0.4.0"))
 				.andExpect(jsonPath("$.minimum").value("0.3.0"))
-				.andExpect(jsonPath("$.downloadUrl").isNotEmpty());
+				.andExpect(jsonPath("$.downloadUrl").value("https://tomochi.dev"));
 	}
 
 	@Test
