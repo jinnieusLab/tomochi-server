@@ -75,7 +75,7 @@ ssh-keygen -t ed25519 -f ~/.ssh/tomochi_deploy -C "github-actions-deploy"
 
 ### 3. 도메인
 
-Dev 도메인(예: `dev-api.도메인`)의 A 레코드를 VPS IP로 잡아요.
+대표 도메인(`api.도메인`)의 A 레코드를 VPS IP로 잡아요. 같은 서버로 받을 다른 도메인이 있으면 그것도 같은 IP로 잡아요.
 
 ### 4. VPS에 배포 폴더와 `.env`
 
@@ -85,7 +85,7 @@ ssh deploy@VPS_IP
 cd ~/tomochi && cp .env.example .env && chmod 600 .env
 ```
 
-`.env`의 `DOMAIN`, `CERTBOT_EMAIL`, DB 비밀번호를 채워요. 비밀번호는 `openssl rand -base64 24`로 만들어요.
+`.env`의 `DOMAIN`(대표 도메인), `DOMAIN_ALIASES`(다른 도메인, 없으면 비움), `CERTBOT_EMAIL`, DB 비밀번호를 채워요. 비밀번호는 `openssl rand -base64 24`로 만들어요.
 
 ### 5. 인증서
 
@@ -110,10 +110,44 @@ Settings → Environments에서 `dev` 환경을 만들고 Secrets를 넣어요.
 ## 확인
 
 ```bash
-curl -I https://dev-api.도메인/v3/api-docs   # 200
-curl -I http://dev-api.도메인/               # 301 → https
-curl -I https://dev-api.도메인/actuator      # 404 (밖에서 막힘)
+curl -I https://api.도메인/v3/api-docs   # 200
+curl -I http://api.도메인/               # 301 → https
+curl -I https://api.도메인/actuator      # 404 (밖에서 막힘)
 ```
+
+## 도메인 바꾸기 (dev-api → api)
+
+서버는 한 대로 운영해요(비용). 맥 앱은 `api.도메인`만 보고, 서버를 옮기거나 나눌 때는 DNS만 바꿔요. 이미 배포된 앱은 회수할 수 없어서 주소를 앱에 박아 두면 이사할 때마다 업데이트를 강제해야 하기 때문이에요.
+
+- **도메인 여러 개를 한 서버로 받아요.** Nginx `server_name`에 `DOMAIN`과 `DOMAIN_ALIASES`를 함께 두고, 인증서 하나(SAN)에 모두 넣어요. 인증서 폴더 이름은 `DOMAIN`이에요.
+- **OAuth 콜백은 `DOMAIN` 하나로 고정해요.** GitHub OAuth 앱은 콜백 주소를 하나만 받아서, 요청 도메인을 따라가면 별칭 도메인의 GitHub 로그인이 막혀요. 로그인 중 상태는 세션이 아니라 Redis(`state` 키)에 있어서 시작한 도메인과 콜백 도메인이 달라도 이어져요 ([oauth.md](oauth.md)).
+
+`dev-api`로 띄운 서버를 옮길 때는 이 순서로 해요. 지금 Nginx가 80 포트의 유일한 서버라 새 도메인의 인증서 확인 요청도 받아 줘요.
+
+1. Cloudflare에서 `api` A 레코드를 VPS IP로 잡아요.
+2. Google 콘솔에서 승인된 리디렉션 URI에 `https://api.도메인/api/v1/auth/oauth2/callback/google`을 추가해요.
+3. VPS에서 새 인증서를 받아요 (`.env`를 바꾸기 전에).
+
+   ```bash
+   cd ~/tomochi
+   docker compose run --rm --entrypoint "certbot certonly --webroot -w /var/www/certbot \
+     --cert-name api.도메인 -d api.도메인 -d dev-api.도메인 \
+     --email 메일 --agree-tos --no-eff-email --non-interactive" certbot
+   ```
+
+4. `.env`를 바꾸고 앱과 Nginx를 다시 띄워요.
+
+   ```bash
+   # DOMAIN=api.도메인
+   # DOMAIN_ALIASES=dev-api.도메인
+   docker compose up -d app nginx
+   ```
+
+5. GitHub OAuth 앱의 Authorization callback URL을 `https://api.도메인/api/v1/auth/oauth2/callback/github`로 바꿔요. 4와 5 사이에는 GitHub 로그인만 잠깐 실패해요.
+6. [확인](#확인)의 `curl`을 `api`와 `dev-api` 둘 다로 돌리고, 맥 앱으로 Google·GitHub 로그인을 해 봐요.
+7. 옛 인증서를 지워요: `docker compose run --rm --entrypoint "certbot delete --cert-name dev-api.도메인" certbot`
+
+`dev-api`를 더 받지 않으려면 `DOMAIN_ALIASES`를 비우고 3번에서 `-d dev-api.도메인`을 빼요. 나중에 서버를 나누면 `dev-api`는 개발 서버 이름으로 다시 써요.
 
 ## Dev DB 보기 (DataGrip)
 

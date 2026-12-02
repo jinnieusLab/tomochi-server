@@ -29,12 +29,14 @@
 
 ## OAuth 앱 등록
 
-환경(로컬, Dev)마다 콜백 주소가 달라서 앱을 따로 만들어요. 발급받은 값은 `.env`에만 넣어요.
+환경(로컬, 서버)마다 콜백 주소가 달라서 앱을 따로 만들어요. 발급받은 값은 `.env`에만 넣어요.
+
+서버는 `OAUTH_REDIRECT_BASE_URL`(compose가 `https://${DOMAIN}`으로 넣음)로 콜백 주소를 고정해요. 서버 한 대가 별칭 도메인(`DOMAIN_ALIASES`)으로도 요청을 받지만, GitHub OAuth 앱은 콜백을 하나만 등록할 수 있어서예요. 로컬은 값이 없어 요청 주소(`{baseUrl}`)를 따라가요.
 
 | 환경 | 콜백 주소 |
 | --- | --- |
 | 로컬 | `http://localhost:8080/api/v1/auth/oauth2/callback/google` · `…/callback/github` |
-| Dev | `https://{Dev 도메인}/api/v1/auth/oauth2/callback/google` · `…/callback/github` |
+| 서버 | `https://{DOMAIN}/api/v1/auth/oauth2/callback/google` · `…/callback/github` |
 
 ### Google
 
