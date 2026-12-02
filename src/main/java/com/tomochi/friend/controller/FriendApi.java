@@ -18,7 +18,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 public interface FriendApi {
 
 	@Operation(summary = "초대 코드로 친구 맺기", description = """
-			친구의 초대 코드(또는 `tomochi://invite/{code}` 링크의 코드)로 바로 친구가 돼요. 수락 단계는 없어요.
+			친구의 초대 코드(또는 `https://tomochi.dev/invite/{code}` 링크의 코드)로 바로 친구가 돼요. 수락 단계는 없어요.
 			- 이미 친구면 그대로 200이에요 (여러 번 보내도 같아요)
 			- 친구는 최대 20명. 나나 상대가 20명이면 409
 			- 코드 맞히기를 막으려고 1분에 10번, 하루 50번까지 시도할 수 있어요 (넘으면 429)""")

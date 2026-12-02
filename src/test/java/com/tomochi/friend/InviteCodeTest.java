@@ -43,7 +43,7 @@ class InviteCodeTest {
 
 		String after = body.get("inviteCode").asString();
 		assertThat(after).hasSize(6).isNotEqualTo(before);
-		assertThat(body.get("inviteUrl").asString()).isEqualTo("tomochi://invite/" + after);
+		assertThat(body.get("inviteUrl").asString()).isEqualTo("https://tomochi.dev/invite/" + after);
 		assertThat(userRepository.findById(userId).orElseThrow().getInviteCode()).isEqualTo(after);
 		assertThat(userRepository.existsByInviteCode(before)).isFalse();
 	}
