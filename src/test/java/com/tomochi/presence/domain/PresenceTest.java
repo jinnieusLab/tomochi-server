@@ -33,10 +33,33 @@ class PresenceTest {
 				device(PresenceStatus.AWAY, StatusIcon.CODE, null),
 				device(PresenceStatus.RESTING, StatusIcon.STUDY, null)));
 
-		assertThat(merged).isEqualTo(new Presence(PresenceStatus.RESTING, null, null));
+		assertThat(merged).isEqualTo(new Presence(PresenceStatus.RESTING, null, null, null));
+	}
+
+	@Test
+	void 모두_쉬면_쉬기_시작은_마지막으로_작업을_멈춘_기기() {
+		Presence merged = Presence.merge(List.of(
+				resting(PresenceStatus.RESTING, T0.plusSeconds(1800)),
+				resting(PresenceStatus.AWAY, T0)));
+
+		assertThat(merged.status()).isEqualTo(PresenceStatus.RESTING);
+		assertThat(merged.restingSince()).isEqualTo(T0.plusSeconds(1800));
+	}
+
+	@Test
+	void 하나라도_작업_중이면_쉬기_시작은_없다() {
+		Presence merged = Presence.merge(List.of(
+				resting(PresenceStatus.RESTING, T0),
+				device(PresenceStatus.WORKING, null, T0.plusSeconds(60))));
+
+		assertThat(merged.restingSince()).isNull();
 	}
 
 	private static Presence.Device device(PresenceStatus status, StatusIcon icon, Instant since) {
-		return new Presence.Device(status, icon, since, T0);
+		return new Presence.Device(status, icon, since, T0, null);
+	}
+
+	private static Presence.Device resting(PresenceStatus status, Instant restingSince) {
+		return new Presence.Device(status, null, null, T0, restingSince);
 	}
 }

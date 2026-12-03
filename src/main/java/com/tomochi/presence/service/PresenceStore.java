@@ -21,7 +21,7 @@ import org.springframework.stereotype.Component;
  *
  * <pre>
  * presence:{userId}  (해시)
- *   {sessionId} → "STATUS|ICON|workingSinceMillis|updatedAtMillis"   필드마다 TTL 90초 (HEXPIRE, Redis 7.4+)
+ *   {sessionId} → "STATUS|ICON|workingSinceMillis|updatedAtMillis|restingSinceMillis"   필드마다 TTL 90초 (HEXPIRE, Redis 7.4+)
  * presence:since:{userId}:{sessionId} → workingSinceMillis              TTL 5분, 작업 중일 때만
  * </pre>
  * 기기(세션)마다 필드 하나라, 하트비트가 끊긴 기기만 저절로 사라져요. 앱이 비정상 종료돼도 90초 뒤 정리돼요.
@@ -29,6 +29,9 @@ import org.springframework.stereotype.Component;
  * 작업 시작 시각은 따로 5분 더 남겨 둬요. 연결이 끊기면 기기 필드는 바로 지워지는데(친구에게 오프라인으로 보이게),
  * 서버 재시작·네트워크 끊김 뒤 다시 붙었을 때 "새로 작업 시작"으로 보고 0분부터 세지 않게요.
  * 쉬는 중·자리 비움으로 바뀌면 지워서, 그다음 작업은 새 시각부터 세요.
+ * <p>
+ * 쉬기 시작한 시각(restingSince)은 작업 중이 아니게 된 순간이에요. 쉬는 중과 자리 비움은 화면에서 둘 다 "쉬는 중"이라
+ * 둘 사이를 오가도 이어 써요. 없으면 앱이 목록을 받은 순간을 기준으로 잡아 매번 "방금 전"이 됐어요.
  */
 @Component
 @RequiredArgsConstructor
@@ -44,11 +47,12 @@ public class PresenceStore {
 	 * 이전 값을 읽어 workingSince를 정하고 쓰는 것까지 한 번에(원자적으로) 해요.
 	 * 작업 중이 아니었다가 작업 중이 될 때만 workingSince를 지금으로 정하고, 계속 작업 중이면 그대로 둬요.
 	 * 기기 필드가 없으면(끊겼다 다시 붙음) 유예 키(KEYS[2])에 남은 시각을 이어 써요.
+	 * 작업 중이 아니면 반대로 restingSince를 정해요: 이미 작업 중이 아니었으면 그대로, 작업 중이었거나 처음이면 지금.
 	 */
 	private static final RedisScript<String> UPDATE = RedisScript.of("""
 			local previous = redis.call('HGET', KEYS[1], ARGV[1])
 			local status, now, ttl, grace = ARGV[2], ARGV[4], ARGV[5], ARGV[6]
-			local since = ''
+			local since, resting = '', ''
 			if status == 'WORKING' then
 			    since = now
 			    if previous then
@@ -65,8 +69,16 @@ public class PresenceStore {
 			    redis.call('SET', KEYS[2], since, 'EX', grace)
 			else
 			    redis.call('DEL', KEYS[2])
+			    resting = now
+			    if previous then
+			        local prevStatus = string.match(previous, '^([^|]*)|')
+			        local prevResting = string.match(previous, '^[^|]*|[^|]*|[^|]*|[^|]*|([^|]*)$')
+			        if prevStatus ~= 'WORKING' and prevResting and prevResting ~= '' then
+			            resting = prevResting
+			        end
+			    end
 			end
-			redis.call('HSET', KEYS[1], ARGV[1], status .. '|' .. ARGV[3] .. '|' .. since .. '|' .. now)
+			redis.call('HSET', KEYS[1], ARGV[1], status .. '|' .. ARGV[3] .. '|' .. since .. '|' .. now .. '|' .. resting)
 			redis.call('HEXPIRE', KEYS[1], ttl, 'FIELDS', 1, ARGV[1])
 			redis.call('EXPIRE', KEYS[1], ttl)
 			return since
@@ -144,6 +156,10 @@ public class PresenceStore {
 		return Presence.merge(devices(fields, now));
 	}
 
+	private static Instant instant(String[] parts, int index) {
+		return parts.length > index && !parts[index].isEmpty() ? Instant.ofEpochMilli(Long.parseLong(parts[index])) : null;
+	}
+
 	private static List<Presence.Device> devices(Map<String, String> fields, Instant now) {
 		List<Presence.Device> devices = new ArrayList<>();
 		if (fields == null) {
@@ -159,8 +175,10 @@ public class PresenceStore {
 			devices.add(new Presence.Device(
 					PresenceStatus.valueOf(parts[0]),
 					parts[1].isEmpty() ? null : StatusIcon.valueOf(parts[1]),
-					parts[2].isEmpty() ? null : Instant.ofEpochMilli(Long.parseLong(parts[2])),
-					updatedAt));
+					instant(parts, 2),
+					updatedAt,
+					// 배포 직전에 쓴 4칸짜리 값에는 없어요
+					instant(parts, 4)));
 		}
 		return devices;
 	}

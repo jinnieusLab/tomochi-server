@@ -48,11 +48,15 @@ public record FriendSummaryResponse(
 
 			@Schema(description = "작업 중으로 바뀐 순간. \"작업 중 · 1시간 25분\"을 앱이 계산해요", example = "2026-10-17T07:40:00Z",
 					nullable = true)
-			Instant workingSince
+			Instant workingSince,
+
+			@Schema(description = "쉬는 중·자리 비움으로 바뀐 순간. 접속 중인데 쉬고 있을 때 \"쉬는 중 · 20분 전\"을 앱이 계산해요. "
+					+ "작업 중·오프라인이면 null (오프라인은 lastSeenAt)", example = "2026-10-17T08:05:00Z", nullable = true)
+			Instant restingSince
 	) {
 
 		static PresenceView from(Presence presence) {
-			return new PresenceView(presence.status(), presence.icon(), presence.workingSince());
+			return new PresenceView(presence.status(), presence.icon(), presence.workingSince(), presence.restingSince());
 		}
 	}
 }
