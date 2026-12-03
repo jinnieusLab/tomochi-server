@@ -23,6 +23,7 @@ import org.springframework.stereotype.Component;
  * presence:{userId}  (해시)
  *   {sessionId} → "STATUS|ICON|workingSinceMillis|updatedAtMillis|restingSinceMillis"   필드마다 TTL 90초 (HEXPIRE, Redis 7.4+)
  * presence:since:{userId}:{sessionId} → workingSinceMillis              TTL 5분, 작업 중일 때만
+ * presence:rest:{userId}:{sessionId}  → restingSinceMillis              TTL 5분, 쉬는 중·자리 비움일 때만
  * </pre>
  * 기기(세션)마다 필드 하나라, 하트비트가 끊긴 기기만 저절로 사라져요. 앱이 비정상 종료돼도 90초 뒤 정리돼요.
  * <p>
@@ -32,6 +33,8 @@ import org.springframework.stereotype.Component;
  * <p>
  * 쉬기 시작한 시각(restingSince)은 작업 중이 아니게 된 순간이에요. 쉬는 중과 자리 비움은 화면에서 둘 다 "쉬는 중"이라
  * 둘 사이를 오가도 이어 써요. 없으면 앱이 목록을 받은 순간을 기준으로 잡아 매번 "방금 전"이 됐어요.
+ * 작업 시작 시각처럼 5분 유예 키를 둬요. 쉬는 동안은 맥이 잠들거나 App Nap으로 하트비트가 늦어 기기 필드가
+ * 사라지기 쉬운데, 그때마다 "방금 쉬기 시작"으로 다시 세면 오래 쉰 친구가 "1분 전"으로 보였어요.
  */
 @Component
 @RequiredArgsConstructor
@@ -42,12 +45,14 @@ public class PresenceStore {
 	public static final Duration RECONNECT_GRACE = Duration.ofMinutes(5);
 	private static final String KEY_PREFIX = "presence:";
 	private static final String SINCE_KEY_PREFIX = "presence:since:";
+	private static final String REST_KEY_PREFIX = "presence:rest:";
 
 	/**
 	 * 이전 값을 읽어 workingSince를 정하고 쓰는 것까지 한 번에(원자적으로) 해요.
 	 * 작업 중이 아니었다가 작업 중이 될 때만 workingSince를 지금으로 정하고, 계속 작업 중이면 그대로 둬요.
 	 * 기기 필드가 없으면(끊겼다 다시 붙음) 유예 키(KEYS[2])에 남은 시각을 이어 써요.
 	 * 작업 중이 아니면 반대로 restingSince를 정해요: 이미 작업 중이 아니었으면 그대로, 작업 중이었거나 처음이면 지금.
+	 * 기기 필드가 없으면 쉬기 유예 키(KEYS[3])에 남은 시각을 이어 써요. 두 유예 키는 하나만 남아요(상태가 바뀌면 다른 쪽을 지워요).
 	 */
 	private static final RedisScript<String> UPDATE = RedisScript.of("""
 			local previous = redis.call('HGET', KEYS[1], ARGV[1])
@@ -67,6 +72,7 @@ public class PresenceStore {
 			        end
 			    end
 			    redis.call('SET', KEYS[2], since, 'EX', grace)
+			    redis.call('DEL', KEYS[3])
 			else
 			    redis.call('DEL', KEYS[2])
 			    resting = now
@@ -76,7 +82,13 @@ public class PresenceStore {
 			        if prevStatus ~= 'WORKING' and prevResting and prevResting ~= '' then
 			            resting = prevResting
 			        end
+			    else
+			        local kept = redis.call('GET', KEYS[3])
+			        if kept then
+			            resting = kept
+			        end
 			    end
+			    redis.call('SET', KEYS[3], resting, 'EX', grace)
 			end
 			redis.call('HSET', KEYS[1], ARGV[1], status .. '|' .. ARGV[3] .. '|' .. since .. '|' .. now .. '|' .. resting)
 			redis.call('HEXPIRE', KEYS[1], ttl, 'FIELDS', 1, ARGV[1])
@@ -108,7 +120,8 @@ public class PresenceStore {
 	/** @return 이 기기의 workingSince (작업 중이 아니면 null) */
 	public Instant update(Long userId, String sessionId, PresenceStatus status, StatusIcon icon, Instant now) {
 		String since = redisTemplate.execute(UPDATE,
-				List.of(KEY_PREFIX + userId, SINCE_KEY_PREFIX + userId + ":" + sessionId),
+				List.of(KEY_PREFIX + userId, SINCE_KEY_PREFIX + userId + ":" + sessionId,
+						REST_KEY_PREFIX + userId + ":" + sessionId),
 				sessionId, status.name(), icon != null ? icon.name() : "", String.valueOf(now.toEpochMilli()),
 				String.valueOf(TTL.toSeconds()), String.valueOf(RECONNECT_GRACE.toSeconds()));
 		return since == null || since.isEmpty() ? null : Instant.ofEpochMilli(Long.parseLong(since));
@@ -116,7 +129,7 @@ public class PresenceStore {
 
 	/**
 	 * 기기 하나의 상태를 지워요. 그 기기의 WebSocket이 끊겼을 때 90초를 기다리지 않고 오프라인으로 보이게요.
-	 * 작업 시작 시각(유예 키)은 남겨 둬서, 곧 다시 붙으면 이어서 세요.
+	 * 작업·쉬기 시작 시각(유예 키)은 남겨 둬서, 곧 다시 붙으면 이어서 세요.
 	 */
 	public void remove(Long userId, String sessionId) {
 		redisTemplate.opsForHash().delete(KEY_PREFIX + userId, sessionId);

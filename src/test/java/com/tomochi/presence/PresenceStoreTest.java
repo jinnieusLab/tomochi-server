@@ -85,6 +85,36 @@ class PresenceStoreTest {
 	}
 
 	@Test
+	void 연결이_끊겼다_다시_붙어도_쉬기_시작_시각을_이어_쓴다() {
+		store.update(userId, "mac", PresenceStatus.RESTING, null, t0);
+		store.remove(userId, "mac");
+		assertThat(store.find(userId, t0.plusSeconds(30))).isEqualTo(Presence.OFFLINE);
+
+		store.update(userId, "mac", PresenceStatus.AWAY, null, t0.plusSeconds(120));
+		assertThat(store.find(userId, t0.plusSeconds(120)).restingSince()).isEqualTo(t0);
+	}
+
+	@Test
+	void 작업하다_끊기고_쉬는_중으로_다시_붙으면_쉬기_시작은_새로_정해진다() {
+		store.update(userId, "mac", PresenceStatus.RESTING, null, t0);
+		store.update(userId, "mac", PresenceStatus.WORKING, null, t0.plusSeconds(60));
+		store.remove(userId, "mac");
+
+		Instant back = t0.plusSeconds(120);
+		store.update(userId, "mac", PresenceStatus.RESTING, null, back);
+		assertThat(store.find(userId, back).restingSince()).isEqualTo(back);
+	}
+
+	@Test
+	void 쉬기_시작_시각도_5분_남고_작업하면_지워진다() {
+		store.update(userId, "mac", PresenceStatus.RESTING, null, t0);
+		assertThat(redisTemplate.getExpire("presence:rest:" + userId + ":mac")).isBetween(290L, 300L);
+
+		store.update(userId, "mac", PresenceStatus.WORKING, null, t0.plusSeconds(60));
+		assertThat(redisTemplate.hasKey("presence:rest:" + userId + ":mac")).isFalse();
+	}
+
+	@Test
 	void 연결이_끊겼다_다시_붙어도_작업_시작_시각을_이어_쓴다() {
 		store.update(userId, "mac", PresenceStatus.WORKING, null, t0);
 		store.remove(userId, "mac");
