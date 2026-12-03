@@ -46,6 +46,45 @@ class PresenceStoreTest {
 	}
 
 	@Test
+	void 작업을_멈춘_순간을_쉬기_시작으로_기억하고_계속_쉬면_그대로다() {
+		store.update(userId, "mac", PresenceStatus.WORKING, null, t0);
+		Instant rest = t0.plusSeconds(120);
+		store.update(userId, "mac", PresenceStatus.RESTING, null, rest);
+		store.update(userId, "mac", PresenceStatus.RESTING, null, rest.plusSeconds(30));
+		// 쉬는 중 → 자리 비움도 화면에선 같은 "쉬는 중"이라 이어 써요
+		store.update(userId, "mac", PresenceStatus.AWAY, null, rest.plusSeconds(900));
+
+		Presence presence = store.find(userId, rest.plusSeconds(900));
+		assertThat(presence.status()).isEqualTo(PresenceStatus.AWAY);
+		assertThat(presence.restingSince()).isEqualTo(rest);
+		assertThat(presence.workingSince()).isNull();
+	}
+
+	@Test
+	void 다시_작업하면_쉬기_시작은_사라지고_다음에_쉬면_새로_정해진다() {
+		store.update(userId, "mac", PresenceStatus.RESTING, null, t0);
+		store.update(userId, "mac", PresenceStatus.WORKING, null, t0.plusSeconds(60));
+		assertThat(store.find(userId, t0.plusSeconds(60)).restingSince()).isNull();
+
+		Instant again = t0.plusSeconds(600);
+		store.update(userId, "mac", PresenceStatus.RESTING, null, again);
+		assertThat(store.find(userId, again).restingSince()).isEqualTo(again);
+	}
+
+	@Test
+	void 예전_형식의_값도_읽는다() {
+		redisTemplate.opsForHash().put("presence:" + userId, "mac", "RESTING||" + "|" + t0.toEpochMilli());
+
+		Presence presence = store.find(userId, t0);
+		assertThat(presence.status()).isEqualTo(PresenceStatus.RESTING);
+		assertThat(presence.restingSince()).isNull();
+
+		// 다음 하트비트부터는 쉬기 시작이 생겨요
+		store.update(userId, "mac", PresenceStatus.RESTING, null, t0.plusSeconds(30));
+		assertThat(store.find(userId, t0.plusSeconds(30)).restingSince()).isEqualTo(t0.plusSeconds(30));
+	}
+
+	@Test
 	void 연결이_끊겼다_다시_붙어도_작업_시작_시각을_이어_쓴다() {
 		store.update(userId, "mac", PresenceStatus.WORKING, null, t0);
 		store.remove(userId, "mac");

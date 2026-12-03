@@ -42,6 +42,7 @@ public class PresenceNotifier {
 		data.put("status", after.status());
 		data.put("icon", after.icon());
 		data.put("workingSince", after.workingSince() != null ? after.workingSince().toString() : null);
+		data.put("restingSince", after.restingSince() != null ? after.restingSince().toString() : null);
 		List<Long> watchers = friendQuery.findWatcherIds(userId);
 		for (Long watcher : watchers) {
 			sender.send(watcher, "presence.changed", data);

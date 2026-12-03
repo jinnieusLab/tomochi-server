@@ -72,6 +72,22 @@ class FriendListTest {
 	}
 
 	@Test
+	void 접속_중인데_쉬는_친구는_쉬기_시작한_시각을_보여준다() throws Exception {
+		Long resting = newUser(PetKind.CHOCO);
+		befriend(me, resting);
+		Instant rest = Instant.now().minusSeconds(1800).truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+		presenceStore.update(resting, "mac", PresenceStatus.WORKING, null, rest.minusSeconds(600));
+		presenceStore.update(resting, "mac", PresenceStatus.RESTING, null, rest);
+		presenceStore.update(resting, "mac", PresenceStatus.RESTING, null, Instant.now());
+
+		JsonNode r = friend(list(false), resting);
+
+		assertThat(r.at("/presence/status").asString()).isEqualTo("RESTING");
+		assertThat(Instant.parse(r.at("/presence/restingSince").asString())).isEqualTo(rest);
+		assertThat(r.at("/presence/workingSince").isNull()).isTrue();
+	}
+
+	@Test
 	void 비교_숫자는_넣지_않는다() throws Exception {
 		befriend(me, newUser(PetKind.CHOCO));
 
