@@ -37,13 +37,13 @@ class PresenceTest {
 	}
 
 	@Test
-	void 모두_쉬면_쉬기_시작은_가장_이른_기기() {
+	void 모두_쉬면_쉬기_시작은_마지막으로_작업을_멈춘_기기() {
 		Presence merged = Presence.merge(List.of(
 				resting(PresenceStatus.RESTING, T0.plusSeconds(1800)),
 				resting(PresenceStatus.AWAY, T0)));
 
 		assertThat(merged.status()).isEqualTo(PresenceStatus.RESTING);
-		assertThat(merged.restingSince()).isEqualTo(T0);
+		assertThat(merged.restingSince()).isEqualTo(T0.plusSeconds(1800));
 	}
 
 	@Test
