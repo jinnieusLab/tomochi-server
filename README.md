@@ -10,7 +10,10 @@
 
 </div>
 
-![토모찌 미리보기](docs/images/tomochi-preview.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/tomochi-preview-dark.png">
+  <img alt="토모찌 미리보기" src="docs/images/tomochi-preview-light.png">
+</picture>
 
 토모찌는 맥 화면 구석에 펫을 띄워 두는 메뉴 막대 앱입니다. 펫을 누르며 쉬고, 친구와 작업 상태를 공유하고, 하루 동안 함께한 시간을 기록합니다.
 
