@@ -5,6 +5,7 @@ import com.tomochi.presence.domain.Presence;
 import com.tomochi.presence.domain.PresenceStatus;
 import com.tomochi.user.domain.UserRepository;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import com.tomochi.realtime.UserMessageSender;
@@ -34,22 +35,41 @@ public class PresenceNotifier {
 
 	/** 친구에게 보이는 값(상태·아이콘·작업 시작)이 바뀌었을 때만 보내요. 30초마다의 같은 하트비트로는 보내지 않아요. */
 	public void notifyIfChanged(Long userId, Presence before, Presence after) {
+		notifyIfChanged(userId, before, after, null);
+	}
+
+	/** @param lastSeenAt 오프라인이 됐을 때 마지막으로 쓴 시각. 친구 목록의 {@code lastSeenAt}과 같은 값 */
+	public void notifyIfChanged(Long userId, Presence before, Presence after, Instant lastSeenAt) {
 		if (before.equals(after)) {
 			return;
 		}
+		List<Long> watchers = sendChanged(userId, after, lastSeenAt);
+		if (startedWorking(before, after) && claimWorkStarted(userId)) {
+			notifyWorkStarted(userId, watchers);
+		}
+	}
+
+	/**
+	 * 기기가 만료됐을 때. 이전 상태는 Redis에서 이미 사라져 비교할 수 없어서 지금 상태를 그대로 보내요.
+	 * 앱은 받은 값으로 그 친구 줄을 덮어써서 같은 값이 와도 괜찮아요.
+	 */
+	public void notifyCurrent(Long userId, Presence current, Instant lastSeenAt) {
+		sendChanged(userId, current, lastSeenAt);
+	}
+
+	private List<Long> sendChanged(Long userId, Presence after, Instant lastSeenAt) {
 		Map<String, Object> data = new HashMap<>();
 		data.put("friendId", userId);
 		data.put("status", after.status());
 		data.put("icon", after.icon());
 		data.put("workingSince", after.workingSince() != null ? after.workingSince().toString() : null);
 		data.put("restingSince", after.restingSince() != null ? after.restingSince().toString() : null);
+		data.put("lastSeenAt", lastSeenAt != null ? lastSeenAt.toString() : null);
 		List<Long> watchers = friendQuery.findWatcherIds(userId);
 		for (Long watcher : watchers) {
 			sender.send(watcher, "presence.changed", data);
 		}
-		if (startedWorking(before, after) && claimWorkStarted(userId)) {
-			notifyWorkStarted(userId, watchers);
-		}
+		return watchers;
 	}
 
 	private static boolean startedWorking(Presence before, Presence after) {

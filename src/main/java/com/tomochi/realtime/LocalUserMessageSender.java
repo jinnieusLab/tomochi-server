@@ -79,6 +79,13 @@ public class LocalUserMessageSender implements UserMessageSender {
 		return targets != null && targets.stream().anyMatch(WebSocketSession::isOpen);
 	}
 
+	/** 같은 로그인(기기)의 다른 연결이 열려 있는지. 앱이 새로 붙은 뒤에 옛 연결이 늦게 닫힐 수 있어요. */
+	public boolean isDeviceConnected(Long userId, String sessionId) {
+		Set<WebSocketSession> targets = sessions.get(userId);
+		return targets != null && targets.stream().anyMatch(session -> session.isOpen()
+				&& sessionId.equals(session.getAttributes().get(AuthHandshakeInterceptor.SESSION_ID)));
+	}
+
 	private double sessionCount() {
 		return sessions.values().stream().mapToInt(Set::size).sum();
 	}

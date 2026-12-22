@@ -118,7 +118,9 @@ public class RealtimeHandler extends TextWebSocketHandler {
 			PresenceStatus status = PresenceStatus.valueOf(data.get("status").asString());
 			JsonNode icon = data.get("icon");
 			StatusIcon statusIcon = icon == null || icon.isNull() ? null : StatusIcon.valueOf(icon.asString());
-			presenceService.heartbeat(authUser(session), new PresenceRequest(status, statusIcon));
+			JsonNode idle = data.get("idleSeconds");
+			Long idleSeconds = idle == null || idle.isNull() ? null : idle.asLong();
+			presenceService.heartbeat(authUser(session), new PresenceRequest(status, statusIcon, idleSeconds));
 		} catch (RuntimeException e) {
 			reply(session, "error", Map.of("code", "INVALID_PRESENCE"));
 		}
@@ -139,7 +141,11 @@ public class RealtimeHandler extends TextWebSocketHandler {
 	public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
 		sender.unregister(userId(session), session);
 		try {
-			presenceService.disconnected(authUser(session));
+			AuthUser user = authUser(session);
+			// 이미 새 연결로 다시 붙었으면 상태를 지우지 않아요. 지우면 접속 중인데 다음 하트비트까지 오프라인으로 보여요.
+			if (!sender.isDeviceConnected(user.userId(), user.sessionId())) {
+				presenceService.disconnected(user);
+			}
 		} catch (RuntimeException e) {
 			// 서버가 내려가는 중이면 Redis가 먼저 닫혀 있어요. 상태는 90초 TTL로 정리돼요.
 			log.debug("연결 해제 후 상태 정리 실패: {}", e.getClass().getSimpleName());

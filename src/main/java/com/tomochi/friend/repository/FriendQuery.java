@@ -63,7 +63,7 @@ public class FriendQuery {
 
 	/**
 	 * @param decoration 펫에 얹은 장식 id. 없으면 null
-	 * @param lastSeenAt 하트비트로 남긴 마지막 접속 시각 (5분 정밀도)
+	 * @param lastSeenAt 하트비트로 남긴, 마지막으로 맥을 쓴 시각 (5분 정밀도)
 	 * @param hidden     내가 목록에서 숨겼는지
 	 */
 	public record FriendRow(Long id, String nickname, PetKind petKind, String decoration, Instant lastSeenAt, boolean hidden) {

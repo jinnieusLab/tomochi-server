@@ -25,7 +25,7 @@ public record FriendSummaryResponse(
 		@Schema(description = "지금 상태")
 		PresenceView presence,
 
-		@Schema(description = "오프라인일 때 마지막으로 접속한 시각 (5분 정밀도). 접속 중이면 null",
+		@Schema(description = "오프라인일 때 마지막으로 맥을 쓴 시각 (5분 정밀도). 접속 중이면 null",
 				example = "2026-10-17T04:12:00Z", nullable = true)
 		Instant lastSeenAt,
 
@@ -50,7 +50,7 @@ public record FriendSummaryResponse(
 					nullable = true)
 			Instant workingSince,
 
-			@Schema(description = "쉬는 중·자리 비움으로 바뀐 순간. 접속 중인데 쉬고 있을 때 \"쉬는 중 · 20분 전\"을 앱이 계산해요. "
+			@Schema(description = "쉬기 시작한 순간 (마지막 입력 시각). 접속 중인데 쉬고 있을 때 \"쉬는 중 · 20분 전\"을 앱이 계산해요. "
 					+ "작업 중·오프라인이면 null (오프라인은 lastSeenAt)", example = "2026-10-17T08:05:00Z", nullable = true)
 			Instant restingSince
 	) {

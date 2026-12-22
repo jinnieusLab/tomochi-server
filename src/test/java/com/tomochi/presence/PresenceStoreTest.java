@@ -106,12 +106,63 @@ class PresenceStoreTest {
 	}
 
 	@Test
-	void 쉬기_시작_시각도_5분_남고_작업하면_지워진다() {
+	void 쉬기_시작_시각은_24시간_남고_작업하면_지워진다() {
 		store.update(userId, "mac", PresenceStatus.RESTING, null, t0);
-		assertThat(redisTemplate.getExpire("presence:rest:" + userId + ":mac")).isBetween(290L, 300L);
+		assertThat(redisTemplate.getExpire("presence:rest:" + userId + ":mac")).isBetween(86_390L, 86_400L);
 
 		store.update(userId, "mac", PresenceStatus.WORKING, null, t0.plusSeconds(60));
 		assertThat(redisTemplate.hasKey("presence:rest:" + userId + ":mac")).isFalse();
+	}
+
+	@Test
+	void 마지막_입력_시각을_알면_그때부터_쉰_것으로_보고_조금_흔들려도_그대로다() {
+		Instant lastInput = t0.minusSeconds(120);
+		store.update(userId, "mac", PresenceStatus.WORKING, null, t0.minusSeconds(600));
+		store.update(userId, "mac", PresenceStatus.RESTING, null, lastInput, t0);
+		store.update(userId, "mac", PresenceStatus.RESTING, null, lastInput.plusSeconds(1), t0.plusSeconds(30));
+
+		assertThat(store.find(userId, t0.plusSeconds(30)).restingSince()).isEqualTo(lastInput);
+	}
+
+	@Test
+	void 기억하던_쉬기_시작보다_앱이_알려_준_마지막_입력이_먼저다() {
+		store.update(userId, "mac", PresenceStatus.RESTING, null, t0);
+		store.remove(userId, "mac");
+
+		Instant lastInput = t0.plusSeconds(3000);
+		Instant back = t0.plusSeconds(3600);
+		store.update(userId, "mac", PresenceStatus.RESTING, null, lastInput, back);
+		assertThat(store.find(userId, back).restingSince()).isEqualTo(lastInput);
+	}
+
+	@Test
+	void 만료된_기기는_한_번만_꺼내고_하트비트가_이어지면_꺼내지_않는다() {
+		store.update(userId, "mac", PresenceStatus.WORKING, null, t0);
+		store.update(userId, "mac", PresenceStatus.WORKING, null, t0.plusSeconds(30));
+		assertThat(claimMine(t0.plusSeconds(91))).isEmpty();
+
+		assertThat(claimMine(t0.plusSeconds(121))).containsExactly(new PresenceStore.Expired(userId, t0.plusSeconds(30)));
+		assertThat(claimMine(t0.plusSeconds(121))).isEmpty();
+	}
+
+	@Test
+	void 쉬다가_만료되면_쉬기_시작이_마지막으로_쓴_시각이다() {
+		store.update(userId, "mac", PresenceStatus.AWAY, null, t0.minusSeconds(3600), t0);
+
+		assertThat(claimMine(t0.plusSeconds(91))).containsExactly(new PresenceStore.Expired(userId, t0.minusSeconds(3600)));
+	}
+
+	@Test
+	void 연결이_끊겨_지운_기기는_만료로_꺼내지_않는다() {
+		store.update(userId, "mac", PresenceStatus.WORKING, null, t0);
+		store.remove(userId, "mac");
+
+		assertThat(claimMine(t0.plusSeconds(91))).isEmpty();
+	}
+
+	/** 다른 테스트가 남긴 기기는 빼고 봐요 */
+	private List<PresenceStore.Expired> claimMine(Instant now) {
+		return store.claimExpired(now).stream().filter(expired -> expired.userId().equals(userId)).toList();
 	}
 
 	@Test
