@@ -13,6 +13,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -24,6 +25,7 @@ import org.springframework.stereotype.Service;
  * 밤새 안 쓴 친구가 "5분 전"으로 보였어요. 뒤로는 가지 않고, 작업 중엔 5분에 한 번만 써요(30초마다 DB에 쓰지 않게).
  * 쉬는 동안은 마지막 입력 시각이 그대로라 한 번만 쓰여요.
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class PresenceService {
@@ -46,12 +48,13 @@ public class PresenceService {
 		Presence before = presenceStore.find(user.userId(), now);
 		presenceStore.update(user.userId(), user.sessionId(), request.status(), request.icon(), lastInputAt, now);
 		Presence after = presenceStore.find(user.userId(), now);
+		// 알림이 먼저예요. 시각 저장이 실패해 알림을 놓치면, 다음 하트비트는 전후 상태가 같아서 다시 알리지 않아요.
+		presenceNotifier.notifyIfChanged(user.userId(), before, after);
 		if (request.status() == PresenceStatus.WORKING) {
 			touchLastSeen(user.userId(), lastInputAt != null ? lastInputAt : now, LAST_SEEN_PRECISION);
 		} else if (after.restingSince() != null) {
 			touchLastSeen(user.userId(), after.restingSince(), Duration.ZERO);
 		}
-		presenceNotifier.notifyIfChanged(user.userId(), before, after);
 	}
 
 	/** 기기의 실시간 연결이 끊겼어요. 그 기기 상태를 바로 지우고, 친구에게 보이는 값이 바뀌었으면 알려요. */
@@ -75,11 +78,31 @@ public class PresenceService {
 	public void expireStale() {
 		Instant now = clock.instant();
 		for (PresenceStore.Expired expired : presenceStore.claimExpired(now)) {
-			touchLastSeen(expired.userId(), expired.lastActiveAt(), Duration.ZERO);
-			Presence current = presenceStore.find(expired.userId(), now);
-			presenceNotifier.notifyCurrent(expired.userId(), current,
-					current.status() == PresenceStatus.OFFLINE ? findLastSeen(expired.userId()) : null);
+			try {
+				notifyExpired(expired, now);
+			} catch (RuntimeException e) {
+				// 이미 꺼낸 기기들이라, 한 건이 실패해도 나머지는 알려야 해요.
+				log.warn("만료 알림 실패: userId={}", expired.userId(), e);
+			}
 		}
+	}
+
+	private void notifyExpired(PresenceStore.Expired expired, Instant now) {
+		Long userId = expired.userId();
+		touchLastSeen(userId, expired.lastActiveAt(), Duration.ZERO);
+		Presence current = presenceStore.find(userId, now);
+		sendCurrent(userId, current);
+		// 읽고 보내는 사이에 하트비트가 와서 먼저 알렸으면, 방금 보낸 옛 상태가 그 알림을 덮어요.
+		// 하트비트는 저장한 뒤에 알리니까, 보낸 뒤 다시 읽으면 바뀐 상태가 보여요.
+		Presence latest = presenceStore.find(userId, clock.instant());
+		if (!latest.equals(current)) {
+			sendCurrent(userId, latest);
+		}
+	}
+
+	private void sendCurrent(Long userId, Presence current) {
+		presenceNotifier.notifyCurrent(userId, current,
+				current.status() == PresenceStatus.OFFLINE ? findLastSeen(userId) : null);
 	}
 
 	private static Instant lastInputAt(Long idleSeconds, Instant now) {

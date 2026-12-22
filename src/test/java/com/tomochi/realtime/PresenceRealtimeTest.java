@@ -1,6 +1,7 @@
 package com.tomochi.realtime;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import com.tomochi.auth.domain.OAuthProvider;
 import com.tomochi.auth.service.OAuthLoginFacade;
@@ -15,7 +16,11 @@ import com.tomochi.realtime.RealtimeConnectionTest.Client;
 import com.tomochi.support.TestcontainersConfiguration;
 import com.tomochi.user.domain.PetKind;
 import java.net.URI;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
@@ -24,6 +29,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.socket.WebSocketHttpHeaders;
 import org.springframework.web.socket.client.standard.StandardWebSocketClient;
 import tools.jackson.databind.JsonNode;
@@ -38,6 +44,7 @@ class PresenceRealtimeTest {
 
 	@Autowired PresenceService presenceService;
 	@Autowired PresenceStore presenceStore;
+	@Autowired RealtimeHandler realtimeHandler;
 	@Autowired OAuthLoginFacade oauthLoginFacade;
 	@Autowired TokenService tokenService;
 	@Autowired JdbcTemplate jdbcTemplate;
@@ -127,7 +134,8 @@ class PresenceRealtimeTest {
 		Long minji = newUser();
 		befriend(me, minji);
 		// HTTP 하트비트만 보내다 꺼진 기기: 서버가 볼 연결 끊김이 없어요
-		presenceStore.update(me, "mac", PresenceStatus.WORKING, null, Instant.now().minusSeconds(100));
+		Instant lastHeartbeat = Instant.now().minusSeconds(100).truncatedTo(ChronoUnit.MILLIS);
+		presenceStore.update(me, "mac", PresenceStatus.WORKING, null, lastHeartbeat);
 		Client minjiClient = connect(minji);
 
 		presenceService.expireStale();
@@ -135,7 +143,25 @@ class PresenceRealtimeTest {
 		JsonNode offline = minjiClient.next("presence.changed");
 		assertThat(offline.at("/data/friendId").asLong()).isEqualTo(me);
 		assertThat(offline.at("/data/status").asString()).isEqualTo("OFFLINE");
-		assertThat(offline.at("/data/lastSeenAt").asString()).isNotBlank();
+		assertThat(Instant.parse(offline.at("/data/lastSeenAt").asString())).isEqualTo(lastHeartbeat);
+		minjiClient.close();
+	}
+
+	@Test
+	void 자리_비움에서_만료되면_마지막_입력_시각을_알린다() throws Exception {
+		Long me = newUser();
+		Long minji = newUser();
+		befriend(me, minji);
+		Instant lastHeartbeat = Instant.now().minusSeconds(100).truncatedTo(ChronoUnit.MILLIS);
+		Instant lastInput = lastHeartbeat.minusSeconds(3600);
+		presenceStore.update(me, "mac", PresenceStatus.AWAY, null, lastInput, lastHeartbeat);
+		Client minjiClient = connect(minji);
+
+		presenceService.expireStale();
+
+		JsonNode offline = minjiClient.next("presence.changed");
+		assertThat(offline.at("/data/status").asString()).isEqualTo("OFFLINE");
+		assertThat(Instant.parse(offline.at("/data/lastSeenAt").asString())).isEqualTo(lastInput);
 		minjiClient.close();
 	}
 
@@ -146,19 +172,27 @@ class PresenceRealtimeTest {
 		befriend(me, minji);
 		Client minjiClient = connect(minji);
 		String token = tokenService.issueForNewLogin(me, "맥북").accessToken();
+		Set<String> others = Set.copyOf(serverSessionIds());
 		Client old = connectWith(token);
+		String oldId = serverSessionIds().stream().filter(id -> !others.contains(id)).findFirst().orElseThrow();
 		Client fresh = connectWith(token);
 		fresh.send("{\"type\": \"presence.update\", \"data\": {\"status\": \"WORKING\"}}");
 		assertThat(minjiClient.next("presence.changed").at("/data/status").asString()).isEqualTo("WORKING");
 
 		old.close();
-		Thread.sleep(500);
+		// 타이머 정리가 종료 처리의 마지막 단계라, 사라졌으면 상태 처리도 끝난 거예요.
+		await().atMost(Duration.ofSeconds(5)).until(() -> !serverSessionIds().contains(oldId));
 		assertThat(presenceStore.find(me, Instant.now()).status()).isEqualTo(PresenceStatus.WORKING);
 
 		// 마지막 연결까지 닫히면 그때 오프라인
 		fresh.close();
 		assertThat(minjiClient.next("presence.changed").at("/data/status").asString()).isEqualTo("OFFLINE");
 		minjiClient.close();
+	}
+
+	@SuppressWarnings("unchecked")
+	private Set<String> serverSessionIds() {
+		return ((Map<String, ?>) ReflectionTestUtils.getField(realtimeHandler, "timers")).keySet();
 	}
 
 	private Client connect(Long userId) throws Exception {

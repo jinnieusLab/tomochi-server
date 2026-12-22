@@ -147,6 +147,15 @@ public class PresenceStore {
 			return expired
 			""", List.class);
 
+	/**
+	 * 기기 상태와 만료 예약을 같이 지워요. 따로 지우면 그 사이에 온 하트비트가 상태는 남기고 만료 예약만 잃어서,
+	 * 나중에 조용히 끊겨도 친구에게 오프라인을 알리지 못해요.
+	 */
+	private static final RedisScript<Long> REMOVE = RedisScript.of("""
+			redis.call('ZREM', KEYS[2], ARGV[2])
+			return redis.call('HDEL', KEYS[1], ARGV[1])
+			""", Long.class);
+
 	private final StringRedisTemplate redisTemplate;
 
 	/** 하트비트가 끊겨 만료된 기기. {@code lastActiveAt}: 쉬던 중이면 쉬기 시작, 작업 중이었으면 마지막 하트비트 */
@@ -179,8 +188,7 @@ public class PresenceStore {
 	 * 작업·쉬기 시작 시각(유예 키)은 남겨 둬서, 곧 다시 붙으면 이어서 세요.
 	 */
 	public void remove(Long userId, String sessionId) {
-		redisTemplate.opsForHash().delete(KEY_PREFIX + userId, sessionId);
-		redisTemplate.opsForZSet().remove(EXPIRY_KEY, userId + ":" + sessionId);
+		redisTemplate.execute(REMOVE, List.of(KEY_PREFIX + userId, EXPIRY_KEY), sessionId, userId + ":" + sessionId);
 	}
 
 	/** 하트비트가 90초 넘게 끊긴 기기들을 한 번씩만 꺼내요. 많으면 나머지는 다음 번에 */
