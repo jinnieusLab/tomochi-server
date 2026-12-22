@@ -78,6 +78,25 @@ class PresenceApiTest {
 		assertThat(lastSeen()).isAfter(first.minusMinutes(1));
 	}
 
+	@Test
+	void 마지막_접속_시각은_하트비트가_온_시각이_아니라_마지막_입력_시각이다() throws Exception {
+		heartbeat("{\"status\": \"AWAY\", \"idleSeconds\": 3600}").andExpect(status().isNoContent());
+
+		LocalDateTime hourAgo = LocalDateTime.now(java.time.ZoneOffset.UTC).minusHours(1);
+		assertThat(lastSeen()).isBetween(hourAgo.minusSeconds(30), hourAgo.plusSeconds(30));
+		assertThat(store.find(userId, Instant.now()).restingSince())
+				.isBetween(Instant.now().minusSeconds(3630), Instant.now().minusSeconds(3570));
+
+		LocalDateTime first = lastSeen();
+		heartbeat("{\"status\": \"AWAY\", \"idleSeconds\": 3600}").andExpect(status().isNoContent());
+		assertThat(lastSeen()).isEqualTo(first);
+	}
+
+	@Test
+	void 지난_초가_음수면_400() throws Exception {
+		heartbeat("{\"status\": \"AWAY\", \"idleSeconds\": -1}").andExpect(status().isBadRequest());
+	}
+
 	private ResultActions heartbeat(String body) throws Exception {
 		return mockMvc.perform(put("/api/v1/presence")
 				.header("Authorization", "Bearer " + accessToken)
